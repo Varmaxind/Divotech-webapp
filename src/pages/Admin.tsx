@@ -48,6 +48,7 @@ interface ApplicationSection {
   desc: string;
   bullets: string[];
   keywords: string;
+  details?: string;
   pinned?: boolean;
 }
 
@@ -79,13 +80,18 @@ interface CMSData {
   }>;
 }
 
+// Products link to Applications-page sections by these names. Older product
+// records may still carry the short legacy names (e.g. "Vacuum & Plasma");
+// the Applications page matches those against each section's id.
 const APPLICATION_SECTIONS = [
   "Industrial Processes",
-  "Vacuum & Plasma",
+  "Vacuum & Plasma Technologies",
   "Analytical Instrumentation",
   "Inspection & Test Equipment",
-  "Semiconductor Fabrication",
-  "Research & Academia"
+  "Semiconductor Fabrication Equipment",
+  "Environmental Applications",
+  "Research & Academic Applications",
+  "Other Notable Applications"
 ];
 
 // A true overlay modal: dims/blurs the page behind it, closes on Escape or a
@@ -246,6 +252,7 @@ export default function Admin() {
     title: "",
     iconName: "Zap",
     desc: "",
+    details: "",
     bulletsInput: "",
     keywords: "",
     pinned: false
@@ -608,6 +615,7 @@ export default function Admin() {
       title: newApp.title.trim(),
       iconName: newApp.iconName,
       desc: newApp.desc.trim(),
+      ...(newApp.details.trim() ? { details: newApp.details.trim() } : {}),
       bullets: newApp.bulletsInput.split("\n").map(b => b.trim()).filter(b => b.length > 0),
       keywords: newApp.keywords.trim(),
       pinned: newApp.pinned
@@ -630,6 +638,7 @@ export default function Admin() {
           title: "",
           iconName: "Zap",
           desc: "",
+          details: "",
           bulletsInput: "",
           keywords: "",
           pinned: false
@@ -797,6 +806,7 @@ export default function Admin() {
       title: "",
       iconName: "Zap",
       desc: "",
+      details: "",
       bulletsInput: "",
       keywords: "",
       pinned: false
@@ -877,7 +887,7 @@ export default function Admin() {
     desc: "Description", price: "Price (INR)", image: "Image URL", features: "Highlights",
     specs: "Specifications", applications: "Linked Applications", brochureUrl: "Brochure URL",
     priceType: "Pricing Model", priceRangeMin: "Min Price (INR)", priceRangeMax: "Max Price (INR)",
-    iconName: "Icon", bullets: "Sub-Sectors", keywords: "Keywords", pinned: "Pinned to Top",
+    iconName: "Icon", details: "Extended Note", bullets: "Sub-Sectors", keywords: "Keywords", pinned: "Pinned to Top",
     companyName: "Company Name", companyNameShort: "Short Brand Key", contactEmail: "Contact Email",
     contactPhone: "Contact Phone", address: "Address", statusMessage: "Status Message", sliders: "Hero Sliders"
   };
@@ -2006,6 +2016,15 @@ export default function Admin() {
                           <option value="Sliders">Sliders (Custom Engineering)</option>
                           <option value="ArrowRight">ArrowRight (Forward Systems)</option>
                           <option value="Layers">Layers (Integrated Matrices)</option>
+                          <option value="Factory">Factory (Industrial Processes)</option>
+                          <option value="Atom">Atom (Vacuum &amp; Plasma)</option>
+                          <option value="Microscope">Microscope (Analytical Instrumentation)</option>
+                          <option value="ScanSearch">ScanSearch (Inspection &amp; NDT)</option>
+                          <option value="Cpu">Cpu (Semiconductor / Chip)</option>
+                          <option value="Leaf">Leaf (Environmental)</option>
+                          <option value="Orbit">Orbit (Research / Particle)</option>
+                          <option value="Network">Network (Other / Innovation)</option>
+                          <option value="Wrench">Wrench (Custom Solutions)</option>
                         </select>
                       </div>
                       <div>
@@ -2028,6 +2047,17 @@ export default function Admin() {
                         placeholder="Robust voltage sources designed for continuous operation in severe environment conditions..."
                         value={newApp.desc}
                         onChange={(e) => setNewApp({...newApp, desc: e.target.value})}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 focus:ring-2 focus:ring-blue-500 outline-none transition-all font-semibold text-xs text-slate-800"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[9px] font-extrabold text-slate-400 uppercase tracking-widest block mb-1.5">Extended Note (Optional)</label>
+                      <textarea 
+                        rows={3}
+                        placeholder="Optional extra paragraph shown under the description on the card..."
+                        value={newApp.details}
+                        onChange={(e) => setNewApp({...newApp, details: e.target.value})}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 focus:ring-2 focus:ring-blue-500 outline-none transition-all font-semibold text-xs text-slate-800"
                       />
                     </div>
@@ -2123,6 +2153,7 @@ export default function Admin() {
                                 title: app.title,
                                 iconName: app.iconName || "Zap",
                                 desc: app.desc,
+                                details: app.details || "",
                                 bulletsInput: app.bullets ? app.bullets.join("\n") : "",
                                 keywords: app.keywords || "",
                                 pinned: !!app.pinned

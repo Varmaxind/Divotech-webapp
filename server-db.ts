@@ -37,8 +37,83 @@ export interface ApplicationSection {
   desc: string;
   bullets: string[];
   keywords: string;
+  details?: string;
   pinned?: boolean;
 }
+
+// Bump this when DEFAULT_APPLICATIONS changes: getDB() then replaces the
+// stored application sections with the defaults below (one time per bump).
+const APPLICATIONS_CONTENT_VERSION = 2;
+
+// Section ids are kept stable (e.g. "vacuum-plasma") because product and
+// model records link to sections by these legacy names.
+const DEFAULT_APPLICATIONS: ApplicationSection[] = [
+  {
+    id: "industrial-processes",
+    title: "Industrial Processes",
+    iconName: "Factory",
+    desc: "High-reliability high voltage power supplies for continuous industrial operation. Designed for robust performance, fast response, and stable output in harsh environments.",
+    bullets: ["Electron Beam Welding", "E-Beam Coating", "E-Beam Material Processing", "Electrostatics (Coating, Oiling, Separation)", "Electrospinning of Nanofibers", "Electrostatic Colour Printing", "Microwave Processing", "Cable & Insulation Breakdown Testing", "Thickness Gauging", "Plasma & Corona Treating"],
+    keywords: "industrial high voltage power supply, e-beam welding power supply"
+  },
+  {
+    id: "vacuum-plasma",
+    title: "Vacuum & Plasma Technologies",
+    iconName: "Atom",
+    desc: "Regulated HV DC power supplies with arc detection and protection for vacuum and plasma-based manufacturing systems requiring precise energy control.",
+    bullets: ["Electron Beam Evaporation", "Ion Sources", "DC Magnetron Sputtering", "Glow Discharge"],
+    keywords: "plasma power supply, vacuum high voltage power supply"
+  },
+  {
+    id: "analytical-instrumentation",
+    title: "Analytical Instrumentation",
+    iconName: "Microscope",
+    desc: "Low-noise, highly stable high voltage power supplies for analytical and measurement systems requiring consistent beam quality and accuracy.",
+    bullets: ["Scanning Electron Microscopes (SEM)", "Mass Spectrometers", "X-Ray Fluorescence (XRF)", "Microfluidics", "Electrokinetics"],
+    keywords: "SEM high voltage power supply, analytical HVPS"
+  },
+  {
+    id: "inspection-test-equipment",
+    title: "Inspection & Test Equipment",
+    iconName: "ScanSearch",
+    desc: "High voltage power supplies designed for safe, accurate, and repeatable testing in inspection and qualification systems.",
+    bullets: ["Non-Destructive Testing (NDT)", "Hi-Pot Testing", "Dielectric Breakdown Testing", "Capacitor Testing", "Cable Line Fault Testing", "CRT Display Testing", "Traveling Wave Tube (TWT) Testing"],
+    keywords: "hi-pot tester power supply, HV test equipment"
+  },
+  {
+    id: "semiconductor-fabrication",
+    title: "Semiconductor Fabrication Equipment",
+    iconName: "Cpu",
+    desc: "Precision high voltage power supplies for semiconductor manufacturing processes where voltage stability and repeatability are critical. Divotech solutions support advanced wafer processing and nano-scale fabrication.",
+    bullets: ["Ion Implantation", "Physical Vapor Deposition (PVD)", "Electron Beam Lithography"],
+    keywords: "semiconductor HV power supply, ion implantation HVPS, PVD power supply"
+  },
+  {
+    id: "environmental-applications",
+    title: "Environmental Applications",
+    iconName: "Leaf",
+    desc: "High voltage power supplies enabling pollution control and clean-technology solutions that contribute to a safer and more sustainable environment.",
+    bullets: ["Electrostatic Precipitators", "Environmental Monitoring & Treatment Systems", "Clean Energy Technologies"],
+    keywords: "electrostatic precipitator power supply, environmental HV systems"
+  },
+  {
+    id: "research-academia",
+    title: "Research & Academic Applications",
+    iconName: "Orbit",
+    desc: "Flexible and precision HV power supplies supporting advanced scientific research and national laboratory programs.",
+    details: "Capacitor charging applications require high voltage DC power supplies capable of stable, repeatable, and reliable charging of high-energy capacitor banks used in pulsed power and experimental systems. Divotech's supplies provide controlled charging, precise voltage regulation, and high reliability, and are deployed in advanced research environments for pulsed energy storage and discharge.",
+    bullets: ["Particle Accelerators", "Free Electron Lasers", "Neutron Sources", "Cyclotrons", "Marx Generators", "Capacitor Chargers"],
+    keywords: "research high voltage power supply, accelerator HVPS, capacitor charging power supply, high voltage capacitor charger, regulated high voltage capacitor charging system, HV power supply for capacitor charging"
+  },
+  {
+    id: "other-applications",
+    title: "Other Notable Applications",
+    iconName: "Network",
+    desc: "High voltage technology supporting specialized and emerging applications across multiple industries.",
+    bullets: ["Flight Simulators", "Klystrons & Magnetrons", "Nanotechnology", "Advanced Electrostatics", "Electrospinning Systems"],
+    keywords: "specialized HV power supplies"
+  }
+];
 
 export interface PendingChange {
   id: string;
@@ -334,60 +409,12 @@ function getDB() {
   }
 
   let dirty = false;
-  if (!cachedData.applications) {
-    cachedData.applications = [
-      {
-        id: "industrial-processes",
-        title: "Industrial Processes",
-        iconName: "Hammer",
-        desc: "Robust voltage sources for heavy duty B2B environments. Built to last with forced air grids.",
-        bullets: ["Electron Beam Welding", "E-Beam Coating", "Electrostatics", "Electrospinning", "Thickness Gauging"],
-        keywords: "industrial high voltage power supply, e-beam welding power supply",
-        pinned: true
-      },
-      {
-        id: "vacuum-plasma",
-        title: "Vacuum & Plasma",
-        iconName: "Zap",
-        desc: "Precise energy delivery with robust arc quench and automatic switch crossover regulators.",
-        bullets: ["E-Beam Evaporation", "Ion Sources", "DC Magnetron Sputtering", "Glow Discharge"],
-        keywords: "plasma power supply, vacuum high voltage power supply",
-        pinned: true
-      },
-      {
-        id: "analytical-instrumentation",
-        title: "Analytical Instrumentation",
-        iconName: "Search",
-        desc: "Ultra-low-noise stable high potential generators optimized for inspection and scientific testing.",
-        bullets: ["Scanning Electron Microscopes (SEM)", "Mass Spectrometers", "X-Ray Fluorescence (XRF) Scan"],
-        keywords: "SEM high voltage power supply, analytical HVPS",
-        pinned: true
-      },
-      {
-        id: "inspection-test-equipment",
-        title: "Inspection & Test Equipment",
-        iconName: "Shield",
-        desc: "Repeatable safety grids and diagnostics for insulation breakdown and NDT laboratories.",
-        bullets: ["Non-Destructive Testing (NDT)", "Hi-Pot Testing", "Dielectric Breakdown", "Capacitor Testing"],
-        keywords: "hi-pot tester power supply, HV test equipment"
-      },
-      {
-        id: "semiconductor-fabrication",
-        title: "Semiconductor Fabrication",
-        iconName: "Target",
-        desc: "Precision stability (under 100ppm error bounds) and low ripple for advanced wafer-level lithography.",
-        bullets: ["Ion Implantation", "Physical Vapor Deposition (PVD)", "Electron Beam Lithography"],
-        keywords: "semiconductor HV power supply, PVD power supply"
-      },
-      {
-        id: "research-academia",
-        title: "Research & Academia",
-        iconName: "FlaskConical",
-        desc: "Bespoke, flexible laboratory configurations for high energy university accelerator designs.",
-        bullets: ["Particle Accelerators", "Free Electron Lasers", "Marx Generators", "Capacitor Chargers"],
-        keywords: "accelerator HVPS, research power supply"
-      }
-    ];
+  // Application sections, sourced from the "Applications – Regulated High
+  // Voltage DC Power Supplies" content doc. Bump APPLICATIONS_CONTENT_VERSION
+  // whenever this seed changes so existing data files pick up the new copy.
+  if (!cachedData.applications || cachedData.applicationsVersion !== APPLICATIONS_CONTENT_VERSION) {
+    cachedData.applications = DEFAULT_APPLICATIONS.map(a => ({ ...a, bullets: [...a.bullets] }));
+    cachedData.applicationsVersion = APPLICATIONS_CONTENT_VERSION;
     dirty = true;
   }
   if (!cachedData.pendingChanges) {
