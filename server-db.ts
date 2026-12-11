@@ -1,8 +1,12 @@
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "db.json");
+
+// Admin sessions expire after 12 hours of issuance
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 export interface Product {
   id: string;
@@ -13,16 +17,11 @@ export interface Product {
   current: string;
   power: string;
   description: string;
-  price: number;
-  currency: string;
   image: string;
   features: string[];
   specs: Record<string, string>;
   applications: string[];
   brochureUrl?: string;
-  priceType?: "standard" | "range" | "contact";
-  priceRangeMin?: number;
-  priceRangeMax?: number;
 }
 
 export interface Model {
@@ -38,8 +37,83 @@ export interface ApplicationSection {
   desc: string;
   bullets: string[];
   keywords: string;
+  details?: string;
   pinned?: boolean;
 }
+
+// Bump this when DEFAULT_APPLICATIONS changes: getDB() then replaces the
+// stored application sections with the defaults below (one time per bump).
+const APPLICATIONS_CONTENT_VERSION = 2;
+
+// Section ids are kept stable (e.g. "vacuum-plasma") because product and
+// model records link to sections by these legacy names.
+const DEFAULT_APPLICATIONS: ApplicationSection[] = [
+  {
+    id: "industrial-processes",
+    title: "Industrial Processes",
+    iconName: "Factory",
+    desc: "High-reliability high voltage power supplies for continuous industrial operation. Designed for robust performance, fast response, and stable output in harsh environments.",
+    bullets: ["Electron Beam Welding", "E-Beam Coating", "E-Beam Material Processing", "Electrostatics (Coating, Oiling, Separation)", "Electrospinning of Nanofibers", "Electrostatic Colour Printing", "Microwave Processing", "Cable & Insulation Breakdown Testing", "Thickness Gauging", "Plasma & Corona Treating"],
+    keywords: "industrial high voltage power supply, e-beam welding power supply"
+  },
+  {
+    id: "vacuum-plasma",
+    title: "Vacuum & Plasma Technologies",
+    iconName: "Atom",
+    desc: "Regulated HV DC power supplies with arc detection and protection for vacuum and plasma-based manufacturing systems requiring precise energy control.",
+    bullets: ["Electron Beam Evaporation", "Ion Sources", "DC Magnetron Sputtering", "Glow Discharge"],
+    keywords: "plasma power supply, vacuum high voltage power supply"
+  },
+  {
+    id: "analytical-instrumentation",
+    title: "Analytical Instrumentation",
+    iconName: "Microscope",
+    desc: "Low-noise, highly stable high voltage power supplies for analytical and measurement systems requiring consistent beam quality and accuracy.",
+    bullets: ["Scanning Electron Microscopes (SEM)", "Mass Spectrometers", "X-Ray Fluorescence (XRF)", "Microfluidics", "Electrokinetics"],
+    keywords: "SEM high voltage power supply, analytical HVPS"
+  },
+  {
+    id: "inspection-test-equipment",
+    title: "Inspection & Test Equipment",
+    iconName: "ScanSearch",
+    desc: "High voltage power supplies designed for safe, accurate, and repeatable testing in inspection and qualification systems.",
+    bullets: ["Non-Destructive Testing (NDT)", "Hi-Pot Testing", "Dielectric Breakdown Testing", "Capacitor Testing", "Cable Line Fault Testing", "CRT Display Testing", "Traveling Wave Tube (TWT) Testing"],
+    keywords: "hi-pot tester power supply, HV test equipment"
+  },
+  {
+    id: "semiconductor-fabrication",
+    title: "Semiconductor Fabrication Equipment",
+    iconName: "Cpu",
+    desc: "Precision high voltage power supplies for semiconductor manufacturing processes where voltage stability and repeatability are critical. Divotech solutions support advanced wafer processing and nano-scale fabrication.",
+    bullets: ["Ion Implantation", "Physical Vapor Deposition (PVD)", "Electron Beam Lithography"],
+    keywords: "semiconductor HV power supply, ion implantation HVPS, PVD power supply"
+  },
+  {
+    id: "environmental-applications",
+    title: "Environmental Applications",
+    iconName: "Leaf",
+    desc: "High voltage power supplies enabling pollution control and clean-technology solutions that contribute to a safer and more sustainable environment.",
+    bullets: ["Electrostatic Precipitators", "Environmental Monitoring & Treatment Systems", "Clean Energy Technologies"],
+    keywords: "electrostatic precipitator power supply, environmental HV systems"
+  },
+  {
+    id: "research-academia",
+    title: "Research & Academic Applications",
+    iconName: "Orbit",
+    desc: "Flexible and precision HV power supplies supporting advanced scientific research and national laboratory programs.",
+    details: "Capacitor charging applications require high voltage DC power supplies capable of stable, repeatable, and reliable charging of high-energy capacitor banks used in pulsed power and experimental systems. Divotech's supplies provide controlled charging, precise voltage regulation, and high reliability, and are deployed in advanced research environments for pulsed energy storage and discharge.",
+    bullets: ["Particle Accelerators", "Free Electron Lasers", "Neutron Sources", "Cyclotrons", "Marx Generators", "Capacitor Chargers"],
+    keywords: "research high voltage power supply, accelerator HVPS, capacitor charging power supply, high voltage capacitor charger, regulated high voltage capacitor charging system, HV power supply for capacitor charging"
+  },
+  {
+    id: "other-applications",
+    title: "Other Notable Applications",
+    iconName: "Network",
+    desc: "High voltage technology supporting specialized and emerging applications across multiple industries.",
+    bullets: ["Flight Simulators", "Klystrons & Magnetrons", "Nanotechnology", "Advanced Electrostatics", "Electrospinning Systems"],
+    keywords: "specialized HV power supplies"
+  }
+];
 
 export interface PendingChange {
   id: string;
@@ -83,11 +157,18 @@ export interface CMSData {
 
 export interface User {
   email: string;
-  passwordHash: string;
   verified: boolean;
-  verificationCode?: string;
-  verificationCodeExpires?: string;
   createdAt: string;
+}
+
+// A server-side record of an issued admin session. The opaque `token` is the
+// only thing handed to the client — it is meaningless without a matching,
+// unexpired entry here, so it cannot be forged by constructing a string.
+export interface Session {
+  token: string;
+  email: string;
+  createdAt: string;
+  expiresAt: string;
 }
 
 // Ensure database file and directory exist
@@ -107,8 +188,6 @@ function initDB() {
         current: "0 to 50mA",
         power: "2000W (2kW)",
         description: "Divotech’s ER Series of high voltage power supplies are designed to meet the best performance standards. They are low ripple, air/epoxy insulated, fast response units, with precise regulation and low arc discharge currents. Ideal for electrostatics, E-beam systems, hipot testing, and capacitor charging.",
-        price: 245000,
-        currency: "INR",
         image: "https://images.unsplash.com/photo-1581092160562-40aa08e78837?auto=format&fit=crop&q=80&w=800",
         features: [
           "Positive or Negative Polarity (Available with either with respect to chassis ground)",
@@ -147,8 +226,6 @@ function initDB() {
         current: "0 to 1mA",
         power: "50W",
         description: "Section B Item III, solid-state encapsulated 50kV 50W high-stability power supply ideal for XRF analysis and material inspection. Designed specifically for industrial NDT and medical diagnostic systems, featuring an integrated high-stability filament power supply.",
-        price: 195000,
-        currency: "INR",
         image: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&q=80&w=800",
         features: [
           "Integrated Filament Power Supply (0-3A, 5V automatic constant current loop)",
@@ -183,8 +260,6 @@ function initDB() {
         current: "0 to 30A Peak",
         power: "2.5kW",
         description: "Fast rise-time pulsed HV source for plasma and semiconductor fabrication applications. Supports variable duty cycles and high frequency remote control signaling.",
-        price: 285000,
-        currency: "INR",
         image: "https://images.unsplash.com/photo-1530497610245-94d3c16cda28?auto=format&fit=crop&q=80&w=800",
         features: [
           "Microsecond switching with variable duty cycle (5% to 95%)",
@@ -213,8 +288,6 @@ function initDB() {
         current: "Custom",
         power: "Up to 50kW",
         description: "Bespoke high voltage engineering tailored for specific OEM requirements and mission-critical applications.",
-        price: 0,
-        currency: "INR",
         image: "https://images.unsplash.com/photo-159742324403d-ef1dd7d6da10?auto=format&fit=crop&q=80&w=800",
         features: [
           "Custom structural envelope and oil/air/epoxy insulation type",
@@ -336,60 +409,12 @@ function getDB() {
   }
 
   let dirty = false;
-  if (!cachedData.applications) {
-    cachedData.applications = [
-      {
-        id: "industrial-processes",
-        title: "Industrial Processes",
-        iconName: "Hammer",
-        desc: "Robust voltage sources for heavy duty B2B environments. Built to last with forced air grids.",
-        bullets: ["Electron Beam Welding", "E-Beam Coating", "Electrostatics", "Electrospinning", "Thickness Gauging"],
-        keywords: "industrial high voltage power supply, e-beam welding power supply",
-        pinned: true
-      },
-      {
-        id: "vacuum-plasma",
-        title: "Vacuum & Plasma",
-        iconName: "Zap",
-        desc: "Precise energy delivery with robust arc quench and automatic switch crossover regulators.",
-        bullets: ["E-Beam Evaporation", "Ion Sources", "DC Magnetron Sputtering", "Glow Discharge"],
-        keywords: "plasma power supply, vacuum high voltage power supply",
-        pinned: true
-      },
-      {
-        id: "analytical-instrumentation",
-        title: "Analytical Instrumentation",
-        iconName: "Search",
-        desc: "Ultra-low-noise stable high potential generators optimized for inspection and scientific testing.",
-        bullets: ["Scanning Electron Microscopes (SEM)", "Mass Spectrometers", "X-Ray Fluorescence (XRF) Scan"],
-        keywords: "SEM high voltage power supply, analytical HVPS",
-        pinned: true
-      },
-      {
-        id: "inspection-test-equipment",
-        title: "Inspection & Test Equipment",
-        iconName: "Shield",
-        desc: "Repeatable safety grids and diagnostics for insulation breakdown and NDT laboratories.",
-        bullets: ["Non-Destructive Testing (NDT)", "Hi-Pot Testing", "Dielectric Breakdown", "Capacitor Testing"],
-        keywords: "hi-pot tester power supply, HV test equipment"
-      },
-      {
-        id: "semiconductor-fabrication",
-        title: "Semiconductor Fabrication",
-        iconName: "Target",
-        desc: "Precision stability (under 100ppm error bounds) and low ripple for advanced wafer-level lithography.",
-        bullets: ["Ion Implantation", "Physical Vapor Deposition (PVD)", "Electron Beam Lithography"],
-        keywords: "semiconductor HV power supply, PVD power supply"
-      },
-      {
-        id: "research-academia",
-        title: "Research & Academia",
-        iconName: "FlaskConical",
-        desc: "Bespoke, flexible laboratory configurations for high energy university accelerator designs.",
-        bullets: ["Particle Accelerators", "Free Electron Lasers", "Marx Generators", "Capacitor Chargers"],
-        keywords: "accelerator HVPS, research power supply"
-      }
-    ];
+  // Application sections, sourced from the "Applications – Regulated High
+  // Voltage DC Power Supplies" content doc. Bump APPLICATIONS_CONTENT_VERSION
+  // whenever this seed changes so existing data files pick up the new copy.
+  if (!cachedData.applications || cachedData.applicationsVersion !== APPLICATIONS_CONTENT_VERSION) {
+    cachedData.applications = DEFAULT_APPLICATIONS.map(a => ({ ...a, bullets: [...a.bullets] }));
+    cachedData.applicationsVersion = APPLICATIONS_CONTENT_VERSION;
     dirty = true;
   }
   if (!cachedData.pendingChanges) {
@@ -398,6 +423,10 @@ function getDB() {
   }
   if (!cachedData.users) {
     cachedData.users = [];
+    dirty = true;
+  }
+  if (!cachedData.sessions) {
+    cachedData.sessions = [];
     dirty = true;
   }
   if (!cachedData.models) {
@@ -412,22 +441,19 @@ function getDB() {
     ];
     dirty = true;
   }
-  // Migrate products to support priceType, priceRangeMin, priceRangeMax
+  // Every product is now "Contact for Pricing" only — strip any leftover
+  // price/priceType/priceRange/currency fields from products stored under
+  // the old three-way pricing model so they don't linger in the data file.
   let productsMigrated = false;
+  const LEGACY_PRICE_FIELDS = ["price", "currency", "priceType", "priceRangeMin", "priceRangeMax"];
   if (cachedData.products && Array.isArray(cachedData.products)) {
     cachedData.products.forEach((prod: any) => {
-      if (!prod.priceType) {
-        prod.priceType = prod.price > 0 ? "standard" : "contact";
-        productsMigrated = true;
-      }
-      if (prod.priceRangeMin === undefined) {
-        prod.priceRangeMin = 0;
-        productsMigrated = true;
-      }
-      if (prod.priceRangeMax === undefined) {
-        prod.priceRangeMax = 0;
-        productsMigrated = true;
-      }
+      LEGACY_PRICE_FIELDS.forEach(field => {
+        if (field in prod) {
+          delete prod[field];
+          productsMigrated = true;
+        }
+      });
     });
   }
   if (productsMigrated) {
@@ -620,5 +646,42 @@ export const db = {
     }
     saveDB(data);
     return user;
+  },
+
+  // Sessions: created only after a real Google ID token has been verified
+  // server-side (see /api/admin/google-sso). The token is an unguessable
+  // random value — nothing about its contents implies who it belongs to.
+  createSession: (email: string): Session => {
+    const data = getDB();
+    if (!data.sessions) data.sessions = [];
+    const session: Session = {
+      token: crypto.randomBytes(32).toString("hex"),
+      email: email.toLowerCase().trim(),
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString()
+    };
+    data.sessions.push(session);
+    saveDB(data);
+    return session;
+  },
+  getSession: (token: string): Session | null => {
+    if (!token) return null;
+    const data = getDB();
+    if (!data.sessions) return null;
+    const session = data.sessions.find((s: Session) => s.token === token);
+    if (!session) return null;
+    if (session.expiresAt < new Date().toISOString()) {
+      // Expired — clean it up so it can never be reused
+      data.sessions = data.sessions.filter((s: Session) => s.token !== token);
+      saveDB(data);
+      return null;
+    }
+    return session;
+  },
+  deleteSession: (token: string): void => {
+    const data = getDB();
+    if (!data.sessions || !token) return;
+    data.sessions = data.sessions.filter((s: Session) => s.token !== token);
+    saveDB(data);
   }
 };
